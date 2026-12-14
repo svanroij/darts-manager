@@ -4,6 +4,7 @@
   const toast = document.querySelector('#toast');
   let state = load();
   let toastTimer;
+  let showMatches = false;
 
   function load() {
     try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch { return null; }
@@ -85,12 +86,33 @@
     count.addEventListener('change',renderNames);renderNames();
     document.querySelector('#setup-form').addEventListener('submit',e=>{e.preventDefault();const names=[...document.querySelectorAll('.player-name')].map((x,i)=>x.value.trim()||`Speler ${i+1}`);if(new Set(names.map(x=>x.toLowerCase())).size!==names.length){flash('Gebruik voor iedere speler een unieke naam.');return;}const players=names;const matches=roundRobin(players,Number(document.querySelector('#pool-bo').value));if(!document.querySelector('#writers').checked)matches.forEach(m=>m.writer='');state={name:document.querySelector('#tournament-name').value.trim()||'Dartsavond',players,matches,finalsEnabled:false,writersEnabled:document.querySelector('#writers').checked,finalBo:5,createdAt:Date.now()};persist();render();});
   }
-  function render() { if(!state){setup();return;} tournament(); }
+  function tournamentFinished() {
+    return !!state && (state.finalsDeclined || (state.finalsEnabled && phaseComplete('final')));
+  }
+  function render() { if(!state){setup();return;} if(tournamentFinished()&&!showMatches){resultsPage();return;} tournament(); }
+  function resultsPage() {
+    const table=standings();
+    const finals=state.matches.filter(m=>m.phase!=='pool');
+    const final=finals.find(m=>m.phase==='final'&&m.done);
+    const champion=final?winner(final):table[0]?.name;
+    const runnerUp=final?loser(final):table[1]?.name;
+    const semiLosers=state.matches.filter(m=>m.phase==='semi'&&m.done).map(loser);
+    const podium=final
+      ? `<div class="podium"><div class="podium-place champion"><span class="podium-medal">🏆</span><span class="eyebrow">Toernooiwinnaar</span><strong>${esc(champion)}</strong><span class="podium-score">${champion===final.a?final.scoreA:final.scoreB} – ${champion===final.a?final.scoreB:final.scoreA} tegen ${esc(runnerUp)}</span></div><div class="podium-place"><span class="podium-medal">🥈</span><span class="eyebrow">Tweede plaats</span><strong>${esc(runnerUp)}</strong><span class="podium-score">Finale · Best of ${final.bestOf}</span></div>${state.players.length===3?`<div class="podium-place"><span class="podium-medal">🥉</span><span class="eyebrow">Derde plaats</span><strong>${esc(table[2]?.name||'')}</strong><span class="podium-score">Poule afgerond</span></div>`:semiLosers.length?`<div class="podium-place"><span class="podium-medal">🥉</span><span class="eyebrow">Halvefinalisten</span><strong>${semiLosers.map(esc).join(' & ')}</strong><span class="podium-score">Gedeelde derde plaats</span></div>`:''}</div>`
+      : `<div class="podium"><div class="podium-place champion"><span class="podium-medal">🏆</span><span class="eyebrow">Poulewinnaar</span><strong>${esc(champion||'')}</strong><span class="podium-score">Finales overgeslagen</span></div><div class="podium-place"><span class="podium-medal">🥈</span><span class="eyebrow">Tweede plaats</span><strong>${esc(runnerUp||'')}</strong><span class="podium-score">Eindstand van de poule</span></div></div>`;
+    root.innerHTML=`<div class="hero"><div><div class="eyebrow">Toernooi afgerond</div><h1>${esc(state.name)}</h1><p>De uitslagen zijn binnen. Dit is het eindresultaat.</p></div><div class="top-actions"><button class="btn btn-secondary" id="show-matches">Bekijk wedstrijden</button><button class="btn btn-secondary" id="new-tournament">Nieuw toernooi</button></div></div>
+      <section class="panel results-hero">${podium}</section>
+      ${finals.length?`<div class="section-head"><h2>Finaleronde</h2></div><div class="match-list">${finals.map(m=>`<div class="result-match"><span>${esc(m.label)} · ${esc(m.a)} – ${esc(m.b)}</span><strong>${m.done?`${m.scoreA} – ${m.scoreB}`:'Nog niet gespeeld'}</strong></div>`).join('')}</div>`:''}
+      <div class="section-head"><h2>Eindstand poule</h2><span class="muted">Gesorteerd op de afgesproken rangschikking</span></div><section class="panel"><div class="table-wrap"><table><thead><tr><th>#</th><th>Speler</th><th>Gespeeld</th><th>Legs +/−</th><th>Saldo</th></tr></thead><tbody>${table.map((r,i)=>`<tr><td class="rank">${i+1}</td><td>${esc(r.name)}</td><td>${r.played}</td><td>${r.legsFor} / ${r.legsAgainst}</td><td class="${r.legDiff>0?'diff-positive':r.legDiff<0?'diff-negative':''}">${r.legDiff>0?'+':''}${r.legDiff}</td></tr>`).join('')}</tbody></table></div></section><div class="footer-note">${esc(state.name)} · Darts Manager</div>`;
+    document.querySelector('#show-matches').onclick=()=>{showMatches=true;render();};
+    document.querySelector('#new-tournament').onclick=()=>confirmModal('Nieuw toernooi','Het huidige toernooi wordt vervangen. Je kunt dit niet ongedaan maken.','Nieuw toernooi',()=>{state=null;showMatches=false;localStorage.removeItem(KEY);render();});
+  }
   function tournament() {
     const table=standings(); const first=state.matches.find(m=>!m.done);
     const next=first?`<div class="next-card"><div><span class="eyebrow">Volgende wedstrijd</span><div style="margin-top:7px"><strong>${esc(first.a)} <span class="muted">vs</span> ${esc(first.b)}</strong></div><div class="versus">${esc(first.label)} · Best of ${first.bestOf}</div></div><span class="phase-chip">${first.phase==='pool'?'Pouleronde':first.phase==='semi'?'Halve finale':'Finale'}</span></div>`:`<div class="empty">Alle wedstrijden zijn gespeeld. Een mooie avond darts!</div>`;
     const poolFinished=poolComplete();
     root.innerHTML=`<div class="hero"><div><div class="eyebrow">${state.finalsEnabled?'Toernooi in finale fase':poolFinished?'Poule afgerond':'Toernooi in uitvoering'}</div><h1>${esc(state.name)}</h1><p>${state.players.length} spelers <span aria-hidden="true">·</span> Poule best of ${state.matches.find(m=>m.phase==='pool')?.bestOf||5} <span aria-hidden="true">·</span> ${state.writersEnabled?'Schrijvers aan':'Geen schrijvers'}</p></div><div class="top-actions"><button class="btn btn-secondary" id="new-tournament">Nieuw</button><button class="btn btn-secondary" id="edit-names">Spelers</button></div></div>
+      ${tournamentFinished()?'<button class="btn btn-primary result-return" id="show-results">Bekijk einduitslag</button>':''}
       <div class="content-grid"><section class="panel"><div class="section-head" style="margin:0 0 16px"><h2>Stand</h2><span class="badge">${poolFinished?'Poule klaar':'Live'}</span></div><div class="table-wrap"><table><thead><tr><th>#</th><th>Speler</th><th>Gespeeld</th><th>Legs +/−</th><th>Saldo</th></tr></thead><tbody>${table.map((r,i)=>`<tr><td class="rank">${i+1}</td><td>${esc(r.name)}</td><td>${r.played}</td><td>${r.legsFor} / ${r.legsAgainst}</td><td class="${r.legDiff>0?'diff-positive':r.legDiff<0?'diff-negative':''}">${r.legDiff>0?'+':''}${r.legDiff}</td></tr>`).join('')}</tbody></table></div><p class="notice">Rangschikking: legsaldo, onderling resultaat en daarna meeste gewonnen legs. Geen punten.</p></section>
       <section class="panel"><div class="section-head" style="margin:0 0 16px"><h2>Speeloverzicht</h2><span class="badge">${state.matches.filter(m=>m.done).length}/${state.matches.length} klaar</span></div>${next}</section></div>
       <div class="section-head"><h2>Poulematches</h2><span class="muted">${state.matches.filter(m=>m.phase==='pool').length} wedstrijden</span></div><div class="match-list">${state.matches.filter(m=>m.phase==='pool').map(matchCard).join('')}</div>
@@ -98,8 +120,9 @@
     bindMatches();
     document.querySelector('#new-tournament').onclick=()=>confirmModal('Nieuw toernooi','Het huidige toernooi wordt vervangen. Je kunt dit niet ongedaan maken.','Nieuw toernooi',()=>{state=null;localStorage.removeItem(KEY);render();});
     document.querySelector('#edit-names').onclick=editPlayers;
+    const show=document.querySelector('#show-results');if(show)show.onclick=()=>{showMatches=false;render();};
     const accept=document.querySelector('#accept-finals');if(accept)accept.onclick=chooseFinalFormats;
-    const skip=document.querySelector('#skip-finals');if(skip)skip.onclick=()=>confirmModal('Toernooi afronden?','De poule wordt het eindresultaat van dit toernooi.','Toernooi afronden',()=>{state.finalsEnabled=false;state.finalsDeclined=true;persist();render();});
+    const skip=document.querySelector('#skip-finals');if(skip)skip.onclick=()=>confirmModal('Toernooi afronden?','De poule wordt het eindresultaat van dit toernooi.','Toernooi afronden',()=>{state.finalsEnabled=false;state.finalsDeclined=true;showMatches=false;persist();render();});
   }
   function matchCard(m) {
     const writable=state.writersEnabled;
@@ -126,7 +149,7 @@
     match.scoreA=x;match.scoreB=y;match.done=true;invalidateFollowing(match);
     if(match.phase==='semi'&&match.label==='Halve finale 1'&&state.players.length===5&&state.writersEnabled){const second=state.matches.find(m=>m.phase==='semi'&&m.label==='Halve finale 2');if(second)second.writer=loser(match);}
     persist();
-    if(match.phase==='semi'&&phaseComplete('semi'))addFinal();else render();flash('Uitslag opgeslagen.');
+    if(match.phase==='semi'&&phaseComplete('semi'))addFinal();else {if(match.phase==='final'&&phaseComplete('final'))showMatches=false;render();}flash('Uitslag opgeslagen.');
   }
   function invalidateFollowing(match) {
     if(match.phase==='pool'){state.matches=state.matches.filter(m=>m.phase==='pool');state.finalsEnabled=false;state.finalsDeclined=false;}
