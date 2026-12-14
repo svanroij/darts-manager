@@ -1,0 +1,12 @@
+{
+  "name": "Darts Manager",
+  "short_name": "Darts",
+  "description": "Een compact toernooibeheer voor je dartsavond.",
+  "lang": "nl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#101611",
+  "theme_color": "#101611",
+  "icons": [{"src":"icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]
+}
